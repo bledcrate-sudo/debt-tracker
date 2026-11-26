@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  parseNumber,
   daysUntilDue,
   paidSinceLastDue,
   bornIn,
@@ -429,5 +430,42 @@ describe("planSavingsGoal", () => {
     expect(viaIso.monthsLeft).toBe(2);
     expect(viaIso.requiredMonthly).toBe(200);
     expect(viaIso.monthsLeft).toBe(viaLocal.monthsLeft);
+  });
+});
+
+describe("parseNumber", () => {
+  it("reads half and quarter hours with a dot or a comma", () => {
+    for (const [typed, hours] of [
+      [".5", 0.5], [".75", 0.75], [".25", 0.25],
+      [",5", 0.5], [",75", 0.75], [",25", 0.25],
+      ["7.5", 7.5], ["7,5", 7.5], ["7,75", 7.75], ["80", 80], ["0,5", 0.5], ["7.", 7],
+    ] as const)
+      expect(parseNumber(typed, { hours: true })).toBe(hours);
+  });
+
+  it("reads clock times as hours", () => {
+    expect(parseNumber("7:30", { hours: true })).toBe(7.5);
+    expect(parseNumber("7:45", { hours: true })).toBe(7.75);
+    expect(parseNumber(":15", { hours: true })).toBe(0.25);
+    expect(parseNumber("7:30")).toBeNull(); // only for hours
+  });
+
+  it("never reads an hours comma as thousands", () => {
+    expect(parseNumber("1,500", { hours: true })).toBe(1.5);
+  });
+
+  it("reads money with thousands separators or a decimal comma", () => {
+    expect(parseNumber("$1,234.50")).toBe(1234.5);
+    expect(parseNumber("1.234,50")).toBe(1234.5);
+    expect(parseNumber("1,500")).toBe(1500);
+    expect(parseNumber("32,50")).toBe(32.5);
+    expect(parseNumber("32,5")).toBe(32.5);
+    expect(parseNumber("12 345,67")).toBe(12345.67);
+    expect(parseNumber("1.234.567")).toBe(1234567);
+  });
+
+  it("returns null for what it can't read", () => {
+    for (const bad of ["", "abc", ".", ",", "1,2,3", "7.5.5", "-5", "1,2.3,4"]) expect(parseNumber(bad, { hours: true })).toBeNull();
+    expect(parseNumber("1,2,3")).toBeNull();
   });
 });

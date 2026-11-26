@@ -633,3 +633,39 @@ export function planSavingsGoal(goal: SavingsGoal, freeToSpend: number, today = 
 
   return { ...goal, remaining, progressPct, done, monthsLeft, requiredMonthly, fitsFreeToSpend, projectedDate };
 }
+
+// Reads a number however it was typed. iPhone keypads in French/European
+// regions give a comma for the decimal point, so "7,5" and ",25" are 7.5 and
+// 0.25 (not 75 and 25), alongside "7.5", ".75" and "$12". With both a comma
+// and a dot, the last one is the decimal point ("1,234.50", "1.234,50").
+// Hours also take a clock time: "7:30" is 7.5. Returns null for anything it
+// can't read (or a negative), so callers can say so instead of guessing.
+export function parseNumber(input: string, opts: { hours?: boolean } = {}): number | null {
+  let s = input.trim().replace(/[$\s  ]/g, "");
+  if (!s) return null;
+  if (opts.hours) {
+    const clock = /^(\d*):([0-5]?\d)$/.exec(s);
+    if (clock) return (Number(clock[1]) || 0) + Number(clock[2]) / 60;
+  }
+  const comma = s.lastIndexOf(",");
+  const dot = s.lastIndexOf(".");
+  if (comma >= 0 && dot >= 0) {
+    // Both: the later one is the decimal point, the other separates thousands.
+    const [thousands, decimal] = comma > dot ? [".", ","] : [",", "."];
+    s = s.split(thousands).join("");
+    if (s.split(decimal).length > 2) return null;
+    s = s.replace(decimal, ".");
+  } else if (comma >= 0) {
+    // Only commas: "1,234" / "12,345,678" are thousands for money; anything
+    // else ("7,5", ",25", "12,50") is a decimal comma. Hours never have thousands.
+    if (!opts.hours && /^\d{1,3}(,\d{3})+$/.test(s)) s = s.split(",").join("");
+    else if (s.split(",").length === 2) s = s.replace(",", ".");
+    else return null;
+  } else if (dot >= 0 && s.split(".").length > 2) {
+    if (!opts.hours && /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.split(".").join("");
+    else return null;
+  }
+  if (!/^\d*\.?\d*$/.test(s) || s === ".") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}

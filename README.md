@@ -133,7 +133,8 @@ Settings → Bank always still works on demand either way.
   or change the challenge (a small native plugin, `ios-extras/App/`). Sources in `ios-extras/`; the
   IPA workflow adds them to the generated Xcode project.
 - **Paycheck** — enter your hourly wage, overtime wage (blank = time-and-a-half) and the hours of
-  each for the pay period, and it estimates the take-home cheque for Yellowknife, NWT: federal and
+  each for the pay period (half and quarter hours with a dot or a comma — `7.5`, `7,5`, `,25`,
+  `.75` — or as a clock time, `7:30`), and it estimates the take-home cheque for Yellowknife, NWT: federal and
   NWT income tax, CPP/CPP2, EI and the NWT 2% payroll tax, using the CRA's 2026 payroll formulas
   (T4127), shown against the next payday detected from your past pay deposits. Optional: year-to-
   date gross (so CPP/EI stop at their yearly maximums), after-tax deductions, and the northern

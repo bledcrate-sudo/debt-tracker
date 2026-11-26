@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { signOut } from "next-auth/react";
 import { usePlaidLink } from "react-plaid-link";
 import {
+  parseNumber,
   type EntryType,
   type PaySource,
   type Entry,
@@ -2516,7 +2517,7 @@ function DebtChallengeSection({
     };
   }, []);
 
-  const num = (s: string) => parseFloat(s.replace(/[,$%\s]/g, ""));
+  const num = (s: string) => parseNumber(s.replace(/%/g, "")) ?? NaN;
   const accountTotal = accountDebts.reduce((s, d) => s + Math.max(0, d.balance), 0);
   const accountCount = accountDebts.filter((d) => d.balance > 0.005).length;
   const debtsFor = (source: DebtSource, manualDebt: number | null, manualApr: number | null) =>
@@ -3097,18 +3098,18 @@ function PaycheckSection({
     };
   }, []);
 
-  const num = (s: string) => {
-    const n = parseFloat(s.replace(/[,$\s]/g, ""));
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  };
+  // Money and hours as typed on any keypad: "7,5" / ",25" / ".75" / "7:30"
+  // (see parseNumber); anything unreadable counts as 0 and is flagged.
+  const num = (s: string) => parseNumber(s) ?? 0;
+  const hrs = (s: string) => parseNumber(s, { hours: true }) ?? 0;
   const hourly = num(f.hourlyRate);
   // Blank overtime wage → time-and-a-half, the NWT standard.
   const overtimeRate = f.overtimeRate.trim() ? num(f.overtimeRate) : hourly * 1.5;
   const est = estimatePaycheck({
     hourlyRate: hourly,
     overtimeRate,
-    regularHours: num(f.regularHours),
-    overtimeHours: num(f.overtimeHours),
+    regularHours: hrs(f.regularHours),
+    overtimeHours: hrs(f.overtimeHours),
     payFrequency: f.payFrequency,
     ytdGross: f.ytdGross.trim() ? num(f.ytdGross) : null,
     otherDeductions: num(f.otherDeductions),
@@ -3132,8 +3133,8 @@ function PaycheckSection({
         body: JSON.stringify({
           hourlyRate: hourly,
           overtimeRate: f.overtimeRate.trim() ? num(f.overtimeRate) : 0,
-          regularHours: num(f.regularHours),
-          overtimeHours: num(f.overtimeHours),
+          regularHours: hrs(f.regularHours),
+          overtimeHours: hrs(f.overtimeHours),
           payFrequency: f.payFrequency,
           ytdGross: f.ytdGross.trim() ? num(f.ytdGross) : null,
           otherDeductions: num(f.otherDeductions),
@@ -3148,7 +3149,25 @@ function PaycheckSection({
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const input = "w-full px-3 py-2 rounded-lg bg-neutral-800 border border-neutral-700 focus:border-red-500 outline-none text-sm tabular-nums";
-  const field = (label: string, k: keyof typeof f, placeholder: string, prefix?: string) => (
+  // Under an hours box, what was read ("= 7.5 h · 7 h 30 min") when it was
+  // typed some other way than a plain number, so a comma or "7:30" can be
+  // checked at a glance; under any box, a note when it can't be read.
+  const readBack = (raw: string, hours: boolean) => {
+    const t = raw.trim();
+    if (!t) return null;
+    const n = parseNumber(t, { hours });
+    if (n === null) return <span className="block mt-0.5 text-[11px] text-rose-400">Can't read that number</span>;
+    if (!hours || String(n) === t) return null;
+    const h = Math.floor(n);
+    const m = Math.round((n - h) * 60);
+    const clock = m === 0 ? `${h} h` : m === 60 ? `${h + 1} h` : h === 0 ? `${m} min` : `${h} h ${m} min`;
+    return (
+      <span className="block mt-0.5 text-[11px] text-neutral-500 tabular-nums">
+        = {Math.round(n * 100) / 100} h · {clock}
+      </span>
+    );
+  };
+  const field = (label: string, k: keyof typeof f, placeholder: string, prefix?: string, hours = false) => (
     <label className="block">
       <span className="block text-xs text-neutral-500 mb-1">{label}</span>
       <span className="relative block">
@@ -3161,6 +3180,7 @@ function PaycheckSection({
           onChange={set(k)}
         />
       </span>
+      {readBack(f[k] as string, hours)}
     </label>
   );
   const dateLabel = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
@@ -3201,8 +3221,8 @@ function PaycheckSection({
           <div className="grid grid-cols-2 gap-2">
             {field("Hourly wage", "hourlyRate", "0.00", "$")}
             {field("Overtime wage", "overtimeRate", hourly ? (hourly * 1.5).toFixed(2) : "1.5× hourly", "$")}
-            {field("Regular hours", "regularHours", "e.g. 80")}
-            {field("Overtime hours", "overtimeHours", "0")}
+            {field("Regular hours", "regularHours", "e.g. 80 or 7,5", undefined, true)}
+            {field("Overtime hours", "overtimeHours", "e.g. ,5 or 1:15", undefined, true)}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
@@ -3344,7 +3364,7 @@ function PaycheckSplit({
   const [error, setError] = useState<string | null>(null);
 
   const fallback = estimate ?? lastPay ?? 0;
-  const typedNum = parseFloat(typed.replace(/[,$\s]/g, ""));
+  const typedNum = parseNumber(typed) ?? NaN;
   const amount = typed.trim() && Number.isFinite(typedNum) && typedNum >= 0 ? typedNum : fallback;
   const source = typed.trim() ? null : estimate != null ? "your estimated take-home" : lastPay != null ? "your last pay deposit" : null;
 
