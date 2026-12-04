@@ -254,3 +254,21 @@ export function splitPaycheckWithDebt(amount: number, debtDue: number, pcts: Spl
     unplaced: Math.round(amountCents - placed * 100) / 100,
   };
 }
+
+export type ChequeShares = Record<"debt" | SplitKey, number>;
+
+// Each line's share of the whole cheque, debt included, in whole percents
+// that add up to exactly 100 when every dollar is placed (largest
+// remainder: round all down, then give the missing points to the lines
+// that lost the most). Null when there's nothing to split.
+export function chequeShares(amount: number, result: DebtSplitResult): ChequeShares | null {
+  if (!(amount > 0)) return null;
+  const keys = ["debt", ...SPLIT_BUCKETS.map((b) => b.key)] as ("debt" | SplitKey)[];
+  const values = keys.map((k) => (k === "debt" ? result.debt : result.parts[k as SplitKey]));
+  const exact = values.map((v) => (v / amount) * 100);
+  const whole = exact.map(Math.floor);
+  let left = Math.round((result.placed / amount) * 100) - whole.reduce((s, p) => s + p, 0);
+  const order = exact.map((v, i) => [v - Math.floor(v), i] as const).sort((a, b) => b[0] - a[0]);
+  for (let j = 0; left > 0 && j < order.length; j++, left--) whole[order[j][1]]++;
+  return Object.fromEntries(keys.map((k, i) => [k, whole[i]])) as ChequeShares;
+}

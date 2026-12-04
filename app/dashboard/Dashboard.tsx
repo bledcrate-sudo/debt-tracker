@@ -38,7 +38,7 @@ import {
 } from "./lib";
 import { IMPORT_NOTE } from "@/lib/constants";
 import { CATEGORIES, type Category } from "@/lib/categorize";
-import { estimatePaycheck, splitPaycheckWithDebt, perCheque, PAY_PERIODS, SPLIT_BUCKETS, DEFAULT_SPLIT, type PayFrequency, type SplitPcts } from "@/lib/paycheck";
+import { estimatePaycheck, splitPaycheckWithDebt, perCheque, chequeShares, PAY_PERIODS, SPLIT_BUCKETS, DEFAULT_SPLIT, type PayFrequency, type SplitPcts } from "@/lib/paycheck";
 import {
   planChallenge,
   todayIn,
@@ -3377,6 +3377,11 @@ function PaycheckSplit({
       }
     : split;
   const result = splitPaycheckWithDebt(amount, debtDue, pcts);
+  // Every line as a share of the whole cheque, debt included: the debt's
+  // share is worked out from what it needs, and the other lines keep the
+  // user's mix of what's left (so 50/15/5/30 shows as 40/12/4/24 next to
+  // a 20% debt payment). They always add up to 100%.
+  const shares = chequeShares(amount, result);
   // Bars are sized by dollars, so the debt row compares with the rest.
   const maxPart = Math.max(0.01, result.debt, ...SPLIT_BUCKETS.map((b) => result.parts[b.key]));
   const chequesPerMonth = PAY_PERIODS[payFrequency] / 12;
@@ -3441,7 +3446,10 @@ function PaycheckSplit({
           <li>
             <div className="flex items-baseline justify-between gap-3 mb-1">
               <span className="font-semibold text-sm">
-                Debt <span className="text-xs font-normal text-neutral-500">first</span>
+                Debt {shares && <span className="text-xs font-normal text-neutral-500">{shares.debt}%</span>}{" "}
+                <span className="ml-0.5 px-1.5 py-0.5 rounded bg-rose-700/20 border border-rose-700/30 text-[10px] uppercase tracking-wider font-medium text-rose-300">
+                  auto
+                </span>
               </span>
               <span className="font-bold tabular-nums">{fmt(result.debt)}</span>
             </div>
@@ -3455,8 +3463,10 @@ function PaycheckSplit({
             {result.debtShort > 0 && (
               <p className="mt-0.5 text-[11px] text-rose-400 tabular-nums">This cheque is {fmt(result.debtShort)} short of the debt payment.</p>
             )}
-            {result.afterDebt > 0 && (
-              <p className="mt-2 text-[11px] text-neutral-500 tabular-nums">{fmt(result.afterDebt)} left after debt, split by your percentages:</p>
+            {editing && result.afterDebt > 0 && (
+              <p className="mt-2 text-[11px] text-neutral-500 tabular-nums">
+                Debt's share is worked out for you. Your percentages below split the {fmt(result.afterDebt)} left after it:
+              </p>
             )}
           </li>
         )}
@@ -3480,7 +3490,7 @@ function PaycheckSplit({
                       <span className="text-xs text-neutral-500">%</span>
                     </span>
                   ) : (
-                    <span className="text-xs font-normal text-neutral-500">{p}%</span>
+                    <span className="text-xs font-normal text-neutral-500">{shares ? shares[b.key] : p}%</span>
                   )}
                 </span>
                 <span className="font-bold tabular-nums">{fmt(result.parts[b.key])}</span>
@@ -3499,7 +3509,7 @@ function PaycheckSplit({
 
       <p className={`text-center text-xs tabular-nums ${result.totalPct === 100 ? "text-neutral-500" : "text-rose-400"}`}>
         {result.totalPct === 100
-          ? `total ${fmt(result.placed)} · every dollar placed`
+          ? `total ${fmt(result.placed)} · ${shares ? Object.values(shares).reduce((a, b) => a + b, 0) : 100}% · every dollar placed`
           : result.totalPct < 100
           ? `${result.totalPct}% placed · ${fmt(off)} (${100 - result.totalPct}%) still to place`
           : `${result.totalPct}% — ${fmt(off)} more than the paycheck`}

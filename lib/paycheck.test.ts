@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { estimatePaycheck, federalBpa, splitPaycheck, splitPaycheckWithDebt, perCheque, DEFAULT_SPLIT, type PaycheckInput } from "./paycheck";
+import { estimatePaycheck, federalBpa, splitPaycheck, splitPaycheckWithDebt, perCheque, chequeShares, DEFAULT_SPLIT, type PaycheckInput } from "./paycheck";
 
 const base: PaycheckInput = {
   hourlyRate: 30,
@@ -174,5 +174,33 @@ describe("debt in the paycheck split", () => {
 
   it("is the plain split with no debt", () => {
     expect(splitPaycheckWithDebt(2000, 0, DEFAULT_SPLIT).parts).toEqual(splitPaycheck(2000, DEFAULT_SPLIT).parts);
+  });
+});
+
+describe("chequeShares", () => {
+  it("gives debt its share of the cheque and scales the rest to fit, adding up to 100", () => {
+    const shares = chequeShares(2000, splitPaycheckWithDebt(2000, 400, DEFAULT_SPLIT))!;
+    // $400 debt = 20%; the other 80% keeps the 50/15/5/30 mix → 40/12/4/24.
+    expect(shares).toEqual({ debt: 20, mustHaves: 40, retirement: 12, emergency: 4, couldHaves: 24 });
+  });
+
+  it("rounds to whole percents that still add up to exactly 100", () => {
+    for (const [amount, debt] of [[2000, 230.77], [1855.7, 415.38], [2297.73, 208.15], [999.99, 333.33]] as const) {
+      const shares = chequeShares(amount, splitPaycheckWithDebt(amount, debt, DEFAULT_SPLIT))!;
+      expect(Object.values(shares).reduce((a, b) => a + b, 0)).toBe(100);
+    }
+    expect(chequeShares(2000, splitPaycheckWithDebt(2000, 230.77, DEFAULT_SPLIT))!.debt).toBe(12); // 11.5%
+  });
+
+  it("is the plain split with no debt", () => {
+    expect(chequeShares(2000, splitPaycheckWithDebt(2000, 0, DEFAULT_SPLIT))).toEqual({ debt: 0, ...DEFAULT_SPLIT });
+  });
+
+  it("is all debt when the cheque can't cover it", () => {
+    expect(chequeShares(500, splitPaycheckWithDebt(500, 800, DEFAULT_SPLIT))!.debt).toBe(100);
+  });
+
+  it("is null with nothing to split", () => {
+    expect(chequeShares(0, splitPaycheckWithDebt(0, 100, DEFAULT_SPLIT))).toBeNull();
   });
 });

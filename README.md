@@ -145,7 +145,9 @@ Settings → Bank always still works on demand either way.
   every cent placed; change the percentages with Edit split (they must add up to 100%). Debt comes
   off the top first: the debt-free challenge's monthly amount (or, without one, your debts' minimum
   payments) spread over your cheques — $900/mo is $415.38 of a biweekly cheque — and flagged if the
-  cheque can't cover it.
+  cheque can't cover it. Every line, debt included, shows its share of the whole cheque: the debt's
+  percentage is worked out for you, and the other lines keep your mix of what's left (a 20% debt
+  payment turns 50/15/5/30 into 40/12/4/24), always adding up to 100%.
 - **All transactions** — one feed of every transaction from every connected bank and account
   (Plaid and SimpleFIN together), grouped by day, each tagged with its bank · account and whether
   it's Income, Spent, Moves or a Transfer between your own accounts, with a per-bank filter, a
