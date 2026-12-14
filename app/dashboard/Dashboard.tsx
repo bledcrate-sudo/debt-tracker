@@ -3061,6 +3061,8 @@ function PaycheckSection({
     ytdGross: "",
     otherDeductions: "",
     northernDeduction: false,
+    vacation: "4",
+    vacationOnCheque: true,
   });
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [split, setSplit] = useState<SplitPcts>(DEFAULT_SPLIT);
@@ -3082,6 +3084,8 @@ function PaycheckSection({
             ytdGross: str(p.ytdGross),
             otherDeductions: str(p.otherDeductions),
             northernDeduction: !!p.northernDeduction,
+            vacation: p.vacationRate != null ? String(p.vacationRate) : "4",
+            vacationOnCheque: p.vacationOnCheque ?? true,
           });
           setSplit({
             mustHaves: p.splitMustHaves ?? DEFAULT_SPLIT.mustHaves,
@@ -3114,6 +3118,8 @@ function PaycheckSection({
     ytdGross: f.ytdGross.trim() ? num(f.ytdGross) : null,
     otherDeductions: num(f.otherDeductions),
     northernDeduction: f.northernDeduction,
+    vacationRate: num(f.vacation),
+    vacationOnCheque: f.vacationOnCheque,
   });
 
   // Save shortly after the last change (only once the saved values loaded,
@@ -3139,6 +3145,8 @@ function PaycheckSection({
           ytdGross: f.ytdGross.trim() ? num(f.ytdGross) : null,
           otherDeductions: num(f.otherDeductions),
           northernDeduction: f.northernDeduction,
+          vacationRate: num(f.vacation),
+          vacationOnCheque: f.vacationOnCheque,
         }),
       }).catch(() => null);
       setSaveState(r?.ok ? "saved" : "error");
@@ -3249,6 +3257,35 @@ function PaycheckSection({
               Northern residents deduction on my TD1
             </label>
           </div>
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <div className="space-y-1">
+              {field("Vacation pay", "vacation", "4", "")}
+              <div className="flex gap-1.5">
+                {["4", "6"].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setF((cur) => ({ ...cur, vacation: v }))}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] border ${
+                      f.vacation === v ? "bg-red-500/15 border-red-500/40 text-white" : "border-neutral-700 text-neutral-400"
+                    }`}
+                  >
+                    {v}%
+                  </button>
+                ))}
+                <span className="text-[11px] text-neutral-500 self-center">4% for 5 years, then 6%</span>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-neutral-400 pb-2.5">
+              <input
+                type="checkbox"
+                className="w-4 h-4 accent-red-500"
+                checked={f.vacationOnCheque}
+                onChange={(e) => setF((cur) => ({ ...cur, vacationOnCheque: e.target.checked }))}
+              />
+              Paid on each cheque (untick to save it for the vacation)
+            </label>
+          </div>
 
           {hasPay && (
             <div className="rounded-xl border border-neutral-800 bg-neutral-950/40 px-4 py-3 text-sm">
@@ -3257,7 +3294,9 @@ function PaycheckSection({
                   <span className="text-neutral-300">
                     Gross pay
                     <span className="block text-[11px] text-neutral-600">
-                      {fmt(est.regularPay)} regular{est.overtimePay > 0 ? ` + ${fmt(est.overtimePay)} overtime` : ""}
+                      {fmt(est.regularPay)} regular
+                      {est.overtimePay > 0 ? ` + ${fmt(est.overtimePay)} overtime` : ""}
+                      {est.vacationPay > 0 ? ` + ${fmt(est.vacationPay)} vacation pay (${num(f.vacation)}%)` : ""}
                     </span>
                   </span>
                   <span className="tabular-nums font-semibold">{fmt(est.gross)}</span>
@@ -3273,6 +3312,12 @@ function PaycheckSection({
                   <span className="font-semibold">Take-home</span>
                   <span className="tabular-nums text-lg font-bold">{fmt(est.net)}</span>
                 </li>
+                {est.savedVacation > 0 && (
+                  <li className="pt-2 text-[11px] text-neutral-500 tabular-nums">
+                    {fmt(est.savedVacation)} of vacation pay is saved for your vacation, not paid on this cheque, so it isn't in
+                    the numbers above.
+                  </li>
+                )}
               </ul>
               <p className="mt-2 text-[11px] text-neutral-500 tabular-nums">
                 {Math.round((est.totalDeductions / est.gross) * 100)}% of gross goes to deductions

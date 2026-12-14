@@ -138,7 +138,10 @@ Settings → Bank always still works on demand either way.
   NWT income tax, CPP/CPP2, EI and the NWT 2% payroll tax, using the CRA's 2026 payroll formulas
   (T4127), shown against the next payday detected from your past pay deposits. Optional: year-to-
   date gross (so CPP/EI stop at their yearly maximums), after-tax deductions, and the northern
-  residents deduction claimed on your TD1. Inputs save to your account. Rates live in
+  residents deduction claimed on your TD1. **Vacation pay** is 4% of wages (overtime included) for
+  your first five years and 6% after, per the NWT Employment Standards; it's taxed and counted for
+  CPP and EI like wages. Untick "Paid on each cheque" to save it for your vacation instead, which
+  takes it out of the cheque and shows it as saved. Inputs save to your account. Rates live in
   `lib/paycheck.ts`; update them each January.
   **Split your paycheck** divides the cheque (the take-home estimate, your last pay deposit, or
   any amount you type) into Must haves 50%, Retirement 15%, Emergency 5% and Could haves 30%, with

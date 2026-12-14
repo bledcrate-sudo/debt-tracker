@@ -204,3 +204,41 @@ describe("chequeShares", () => {
     expect(chequeShares(0, splitPaycheckWithDebt(0, 100, DEFAULT_SPLIT))).toBeNull();
   });
 });
+
+describe("vacation pay", () => {
+  it("adds the percent of wages to gross, overtime included", () => {
+    const p = estimatePaycheck({ ...base, overtimeHours: 10, vacationRate: 4 });
+    // wages $2,850 (2,400 + 450 overtime) → 4% = $114 vacation
+    expect(p.vacationPay).toBe(114);
+    expect(p.savedVacation).toBe(0);
+    expect(p.gross).toBe(2964);
+  });
+
+  it("is taxed and counted for CPP, EI and the payroll tax like wages", () => {
+    const without = estimatePaycheck(base);
+    const withVac = estimatePaycheck({ ...base, vacationRate: 4 });
+    expect(withVac.gross).toBe(2496);
+    expect(withVac.ei).toBeCloseTo(0.0163 * 2496, 1);
+    expect(withVac.payrollTax).toBeCloseTo(0.02 * 2496, 1);
+    expect(withVac.cpp).toBeGreaterThan(without.cpp);
+    expect(withVac.federalTax).toBeGreaterThan(without.federalTax);
+    expect(withVac.net).toBeGreaterThan(without.net); // still more take-home, after tax
+  });
+
+  it("is zero by default, so existing estimates don't change", () => {
+    expect(estimatePaycheck(base).vacationPay).toBe(0);
+    expect(estimatePaycheck({ ...base, vacationRate: 0 })).toEqual(estimatePaycheck(base));
+  });
+
+  it("can be saved up instead of paid on the cheque", () => {
+    const saved = estimatePaycheck({ ...base, vacationRate: 6, vacationOnCheque: false });
+    expect(saved.vacationPay).toBe(0);
+    expect(saved.savedVacation).toBe(144); // 6% of $2,400
+    expect(saved.gross).toBe(2400);
+    expect(saved.net).toBeCloseTo(estimatePaycheck(base).net, 2);
+  });
+
+  it("follows the 6% rate after five years", () => {
+    expect(estimatePaycheck({ ...base, vacationRate: 6 }).vacationPay).toBe(144);
+  });
+});

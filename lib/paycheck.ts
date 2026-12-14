@@ -79,11 +79,19 @@ export type PaycheckInput = {
   otherDeductions?: number;
   // Claimed the northern residents deduction on the TD1.
   northernDeduction?: boolean;
+  // Vacation pay as a percent of wages (NWT: 4% for the first five years,
+  // 6% after). Default 0.
+  vacationRate?: number;
+  // true: paid on each cheque (taxed now, like wages). false: saved up and
+  // paid when the vacation is taken, so it's not in this cheque.
+  vacationOnCheque?: boolean;
 };
 
 export type PaycheckEstimate = {
   regularPay: number;
   overtimePay: number;
+  vacationPay: number; // paid on this cheque (part of gross)
+  savedVacation: number; // set aside for a later vacation (not in this cheque)
   gross: number;
   federalTax: number;
   territorialTax: number;
@@ -124,7 +132,15 @@ export function estimatePaycheck(input: PaycheckInput): PaycheckEstimate {
   const P = PAY_PERIODS[input.payFrequency];
   const regularPay = cents(Math.max(0, input.hourlyRate) * Math.max(0, input.regularHours));
   const overtimePay = cents(Math.max(0, input.overtimeRate) * Math.max(0, input.overtimeHours));
-  const gross = cents(regularPay + overtimePay);
+  // Vacation pay is a percentage of wages, overtime included. It's
+  // insurable and taxable like wages, so when it's paid on the cheque it's
+  // part of gross, and CPP, EI and tax are worked out on the total.
+  const wages = cents(regularPay + overtimePay);
+  const vacationAmount = cents((wages * Math.max(0, input.vacationRate ?? 0)) / 100);
+  const onCheque = input.vacationOnCheque ?? true;
+  const vacationPay = onCheque ? vacationAmount : 0;
+  const savedVacation = onCheque ? 0 : vacationAmount;
+  const gross = cents(wages + vacationPay);
   const ytd = Math.max(0, input.ytdGross ?? 0);
   const other = cents(Math.max(0, input.otherDeductions ?? 0));
 
@@ -171,6 +187,8 @@ export function estimatePaycheck(input: PaycheckInput): PaycheckEstimate {
   return {
     regularPay,
     overtimePay,
+    vacationPay,
+    savedVacation,
     gross,
     federalTax,
     territorialTax,

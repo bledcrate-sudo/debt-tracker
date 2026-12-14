@@ -16,6 +16,8 @@ const schema = z.object({
   ytdGross: z.number().finite().min(0).max(10_000_000).nullable(),
   otherDeductions: z.number().finite().min(0).max(100_000),
   northernDeduction: z.boolean(),
+  vacationRate: z.number().finite().min(0).max(20),
+  vacationOnCheque: z.boolean(),
 });
 
 // The paycheck calculator's saved inputs (null until first saved).
@@ -41,6 +43,8 @@ export async function PUT(req: Request) {
     ytdGross: d.ytdGross === null ? null : roundCents(d.ytdGross),
     otherDeductions: roundCents(d.otherDeductions),
     northernDeduction: d.northernDeduction,
+    vacationRate: d.vacationRate,
+    vacationOnCheque: d.vacationOnCheque,
   };
   const profile = await prisma.paycheckProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
   return NextResponse.json(profile);

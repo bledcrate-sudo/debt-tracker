@@ -268,6 +268,10 @@ model PaycheckProfile {
   splitRetirement   Int      @default(15)
   splitEmergency    Int      @default(5)
   splitCouldHaves   Int      @default(30)
+  // Vacation pay: percent of wages (4 for the first five years in NWT, 6
+  // after) and whether it's paid on each cheque or saved up for the vacation.
+  vacationRate      Float    @default(4)
+  vacationOnCheque  Boolean  @default(true)
   updatedAt         DateTime @updatedAt
 }
 
