@@ -13,7 +13,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       CAP_SERVER_URL: ${{ github.event.inputs.server_url || 'https://debt-tracker-rho-eight.vercel.app' }}
