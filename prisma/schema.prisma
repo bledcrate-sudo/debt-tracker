@@ -27,6 +27,7 @@ model User {
   debtChallenge DebtChallenge?
   widgetDevices WidgetDevice[]
   challengePayments ChallengePayment[]
+  notifyDevices NotifyDevice[]
   bankTransactions BankTransaction[]
   // Share (%) of money left after bills, debt minimums and essentials that
   // goes to extra debt payments; the rest is free to spend. Shared by the
@@ -322,6 +323,25 @@ model WidgetDevice {
   linkedAt          DateTime?
   lastSeenAt        DateTime?
   createdAt         DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// An iPhone (the Debty app) that gets notifications: reminders it schedules
+// itself, plus new-transaction alerts it fetches during background refresh
+// with its own random key (only the hash is stored), since a sideloaded app
+// can't receive push. Registered by the signed-in app; one row per phone.
+model NotifyDevice {
+  id            String    @id @default(cuid())
+  keyHash       String    @unique
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payday        Boolean   @default(true)
+  debtDay       Boolean   @default(true)
+  bills         Boolean   @default(true)
+  transactions  Boolean   @default(true)
+  lastCheckedAt DateTime? // bank transactions synced after this are "new"
+  createdAt     DateTime  @default(now())
 
   @@index([userId])
 }

@@ -4,6 +4,7 @@ import { signOut } from "next-auth/react";
 import { usePlaidLink } from "react-plaid-link";
 import {
   parseNumber,
+  payGapDays,
   type EntryType,
   type PaySource,
   type Entry,
@@ -50,6 +51,16 @@ import {
   type Strategy,
 } from "@/lib/debt-challenge";
 import { reloadWidget } from "@/lib/widget-reload";
+import { buildReminders, DEFAULT_NOTIFY_PREFS, type NotifyPrefs } from "@/lib/notify";
+import {
+  canNotify,
+  notifyPermission,
+  requestNotifyPermission,
+  registerDevice,
+  scheduleReminders,
+  sendTestNotification,
+  NOTIFY_PREFS_CHANGED,
+} from "@/lib/native-notify";
 
 // Provided by Dashboard so every subcomponent formats in the signed-in user's
 // currency without threading a prop through each one; the default here only
@@ -358,6 +369,60 @@ export default function Dashboard({
   const sumBy = (arr: Entry[], pred?: (e: Entry) => boolean) =>
     arr.reduce((s, e) => s + (!pred || pred(e) ? e.amount : 0), 0);
   const totalDebt = useMemo(() => sumBy(debts), [debts]);
+
+  // Notifications (iPhone app only): register this phone for new-transaction
+  // alerts and reschedule the payday / debt payment day / bills-due
+  // reminders whenever what they're based on changes. iOS delivers scheduled
+  // reminders even with the app closed (lib/notify.ts).
+  const [notifyTick, setNotifyTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setNotifyTick((t) => t + 1);
+    window.addEventListener(NOTIFY_PREFS_CHANGED, bump);
+    window.addEventListener(CHALLENGE_CHANGED, bump);
+    return () => {
+      window.removeEventListener(NOTIFY_PREFS_CHANGED, bump);
+      window.removeEventListener(CHALLENGE_CHANGED, bump);
+    };
+  }, []);
+  useEffect(() => {
+    if (!canNotify()) return;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const prefs = (await registerDevice()) ?? DEFAULT_NOTIFY_PREFS;
+        if (cancelled || (await notifyPermission()) !== "granted") return;
+        const ch = await fetch(`/api/challenge?today=${todayIn()}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+        const payDates = income.filter((e) => e.frequency !== "monthly").map((e) => new Date(e.createdAt));
+        const reminders = buildReminders({
+          prefs,
+          now: new Date(),
+          fmt,
+          payday: nextPay ? { next: nextPay, gapDays: payGapDays(payDates), takeHome: lastPay?.amount ?? null } : null,
+          challenge:
+            ch?.challenge && !ch?.result?.done
+              ? { monthlyAmount: ch.challenge.monthlyAmount, payDay: ch.challenge.payDay, debtFreeDate: ch.result?.debtFreeDate ?? null }
+              : null,
+          bills: [
+            ...debts
+              .filter((d) => d.dueDay != null && (d.minPayment ?? 0) > 0 && d.amount > 0)
+              .map((d) => ({ id: d.id, label: d.label, minPayment: d.minPayment ?? 0, dueDay: d.dueDay ?? 0 })),
+            ...expenses
+              .filter((e) => e.frequency === "monthly" && e.dueDay != null)
+              .map((e) => ({ id: e.id, label: e.label, minPayment: e.amount, dueDay: e.dueDay ?? 0 })),
+          ],
+        });
+        if (!cancelled) await scheduleReminders(reminders);
+      } catch {
+        // Notifications are a nice-to-have; never break the dashboard over them.
+      }
+    }, 1500);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [notifyTick, nextPay, lastPay, debts, expenses, income, fmt]);
   const challengeDebts = useMemo<ChallengeDebt[]>(
     () => debts.map((d) => ({ id: d.id, label: d.label, balance: d.amount, apr: d.apr ?? null, minPayment: d.minPayment ?? null })),
     [debts]
@@ -4475,6 +4540,124 @@ function AdjustBalanceModal({
   );
 }
 
+// Settings → Alerts: notifications in the iPhone app. Reminders are
+// scheduled on the phone (they arrive even with the app closed); new
+// bank transactions come through background refresh, which iOS runs when it
+// chooses. A sideloaded app can't get instant server push.
+const ALERT_OPTIONS: { key: keyof NotifyPrefs; label: string; hint: string }[] = [
+  { key: "payday", label: "Payday", hint: "8 am on payday, with your usual take-home" },
+  { key: "debtDay", label: "Debt payment day", hint: "9 am on your debt-free challenge's payment day" },
+  { key: "bills", label: "Bills due", hint: "9 am, 2 days before a debt minimum or bill is due" },
+  { key: "transactions", label: "New bank transactions", hint: "Purchases and deposits after your banks sync" },
+];
+
+function AlertsTab() {
+  const native = canNotify();
+  const [permission, setPermission] = useState<"granted" | "denied" | "prompt" | null>(null);
+  const [prefs, setPrefs] = useState<NotifyPrefs | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    if (!native) return;
+    notifyPermission().then(setPermission).catch(() => setPermission("denied"));
+    registerDevice()
+      .then((p) => setPrefs(p ?? DEFAULT_NOTIFY_PREFS))
+      .catch(() => setPrefs(DEFAULT_NOTIFY_PREFS));
+  }, [native]);
+
+  async function turnOn() {
+    setBusy(true);
+    const ok = await requestNotifyPermission().catch(() => false);
+    setPermission(ok ? "granted" : "denied");
+    setBusy(false);
+    if (ok) window.dispatchEvent(new Event(NOTIFY_PREFS_CHANGED));
+  }
+
+  async function toggle(key: keyof NotifyPrefs) {
+    if (!prefs) return;
+    const next = { ...prefs, [key]: !prefs[key] };
+    setPrefs(next);
+    const saved = await registerDevice({ [key]: next[key] }).catch(() => null);
+    if (saved) setPrefs(saved);
+    window.dispatchEvent(new Event(NOTIFY_PREFS_CHANGED));
+  }
+
+  if (!native) {
+    return (
+      <div className="p-6 pt-3 space-y-2 text-sm text-neutral-400">
+        <p>Notifications work in the Debty iPhone app.</p>
+        <p className="text-xs text-neutral-500">
+          If you're in the app and seeing this, install the latest build — older ones don't have notifications yet.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6 pt-3 space-y-4 overflow-y-auto text-sm">
+      {permission !== "granted" ? (
+        <div className="rounded-xl border border-neutral-800 bg-neutral-950/40 p-3 space-y-2">
+          <p className="text-neutral-300">
+            {permission === "denied"
+              ? "Notifications are off for Debty. Turn them on in your iPhone's Settings → Notifications → Debty."
+              : "Let Debty send you reminders and alerts."}
+          </p>
+          {permission !== "denied" && (
+            <button
+              onClick={turnOn}
+              disabled={busy}
+              className="w-full py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 font-semibold disabled:opacity-50"
+            >
+              Turn on notifications
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-neutral-300">Notifications are on.</p>
+          <button
+            onClick={async () => {
+              await sendTestNotification().catch(() => {});
+              setSent(true);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-neutral-700 text-xs hover:bg-neutral-800"
+          >
+            {sent ? "Sent — lock your phone" : "Send a test"}
+          </button>
+        </div>
+      )}
+
+      <ul className="divide-y divide-neutral-800">
+        {ALERT_OPTIONS.map((o) => (
+          <li key={o.key} className="py-2.5 flex items-center justify-between gap-3">
+            <span>
+              <span className="block text-neutral-200">{o.label}</span>
+              <span className="block text-xs text-neutral-500">{o.hint}</span>
+            </span>
+            <button
+              role="switch"
+              aria-checked={!!prefs?.[o.key]}
+              aria-label={o.label}
+              disabled={!prefs}
+              onClick={() => toggle(o.key)}
+              className={`shrink-0 w-11 h-6 rounded-full transition relative disabled:opacity-40 ${prefs?.[o.key] ? "bg-red-500" : "bg-neutral-700"}`}
+            >
+              <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${prefs?.[o.key] ? "left-[22px]" : "left-0.5"}`} />
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <p className="text-[11px] text-neutral-500">
+        Reminders are scheduled on your phone, so they arrive on time even with Debty closed. New-transaction alerts come
+        when iOS lets Debty check in the background — usually a few times a day, more often the more you use it, and not
+        after you swipe the app away or in Low Power Mode. Your banks sync once a day.
+      </p>
+    </div>
+  );
+}
+
 function SettingsModal({
   currency,
   userEmail,
@@ -4489,7 +4672,7 @@ function SettingsModal({
   onBanksChanged: () => void;
 }) {
   useEscapeClose(onClose);
-  const [tab, setTab] = useState<"currency" | "bank" | "password">("currency");
+  const [tab, setTab] = useState<"currency" | "bank" | "alerts" | "password">("currency");
 
   const [picked, setPicked] = useState(currency);
   const [query, setQuery] = useState("");
@@ -4601,6 +4784,14 @@ function SettingsModal({
               Bank
             </button>
             <button
+              onClick={() => setTab("alerts")}
+              className={`flex-1 px-3 py-1.5 rounded-lg text-sm transition ${
+                tab === "alerts" ? "bg-red-500 text-neutral-950 font-semibold" : "text-neutral-300"
+              }`}
+            >
+              Alerts
+            </button>
+            <button
               onClick={() => setTab("password")}
               className={`flex-1 px-3 py-1.5 rounded-lg text-sm transition ${
                 tab === "password" ? "bg-red-500 text-neutral-950 font-semibold" : "text-neutral-300"
@@ -4661,6 +4852,8 @@ function SettingsModal({
           </>
         ) : tab === "bank" ? (
           <BankTab onChanged={onBanksChanged} />
+        ) : tab === "alerts" ? (
+          <AlertsTab />
         ) : (
           <form onSubmit={changePassword} className="p-6 pt-3 space-y-3 overflow-y-auto">
             <input

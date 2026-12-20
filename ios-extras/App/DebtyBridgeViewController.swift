@@ -9,5 +9,6 @@ import UIKit
 class DebtyBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(WidgetReloadPlugin())
+        bridge?.registerPluginInstance(DebtyNotifyPlugin())
     }
 }

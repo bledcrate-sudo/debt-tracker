@@ -438,7 +438,9 @@ export function planBudget(input: {
 
 // Next payday from past pay dates: last pay + the typical gap between pays
 // (median, so one odd deposit doesn't skew it). Null without a pattern.
-export function nextPayDate(payDates: Date[], today = new Date()): Date | null {
+// Days between paydays (the median gap between past pay dates), or null
+// with too little history.
+export function payGapDays(payDates: Date[]): number | null {
   const days = [...new Set(payDates.map((d) => Math.floor(d.getTime() / 86400_000)))].sort((a, b) => a - b);
   if (days.length < 2) return null;
   const gaps = days
@@ -446,8 +448,13 @@ export function nextPayDate(payDates: Date[], today = new Date()): Date | null {
     .map((d, i) => d - days[i])
     .filter((g) => g >= 7 && g <= 35) // ignore same-week bonuses and long breaks
     .sort((a, b) => a - b);
-  if (gaps.length === 0) return null;
-  const gap = gaps[Math.floor(gaps.length / 2)];
+  return gaps.length ? gaps[Math.floor(gaps.length / 2)] : null;
+}
+
+export function nextPayDate(payDates: Date[], today = new Date()): Date | null {
+  const days = [...new Set(payDates.map((d) => Math.floor(d.getTime() / 86400_000)))].sort((a, b) => a - b);
+  const gap = payGapDays(payDates);
+  if (gap === null) return null;
   const todayDay = Math.floor(today.getTime() / 86400_000);
   let next = days[days.length - 1] + gap;
   while (next < todayDay) next += gap;

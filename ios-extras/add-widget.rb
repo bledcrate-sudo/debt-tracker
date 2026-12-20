@@ -70,7 +70,7 @@ end
 app_dir = 'ios/App/App'
 app_group = project.main_group.children.find { |g| g.display_name == 'App' && g.is_a?(Xcodeproj::Project::Object::PBXGroup) } or
   abort 'App group not found'
-%w[WidgetReloadPlugin.swift DebtyBridgeViewController.swift].each do |name|
+%w[WidgetReloadPlugin.swift DebtyBridgeViewController.swift DebtyNotifyPlugin.swift BackgroundRefresh.swift].each do |name|
   FileUtils.cp("ios-extras/App/#{name}", app_dir)
   next if app_group.files.any? { |ref| ref.path == name }
   app.add_file_references([app_group.new_reference(name)])
@@ -82,5 +82,26 @@ ours = 'customClass="DebtyBridgeViewController" customModule="App" customModuleP
 abort "#{storyboard} doesn't use CAPBridgeViewController as expected" unless xml.include?(stock) || xml.include?(ours)
 File.write(storyboard, xml.sub(stock, ours))
 
+# Background refresh for notifications (ios-extras/App/BackgroundRefresh.swift):
+# the task has to be registered before launch finishes, and the next wake-up
+# is requested whenever the app goes to the background. Background modes are
+# an Info.plist setting, not an entitlement, so a free Apple ID can sign it.
+delegate = File.join(app_dir, 'AppDelegate.swift')
+code = File.read(delegate)
+unless code.include?('BackgroundRefresh.register()')
+  launch = "        // Override point for customization after application launch.\n        return true"
+  background = "    func applicationDidEnterBackground(_ application: UIApplication) {\n"
+  abort "#{delegate} doesn't look like Capacitor's template" unless code.include?(launch) && code.include?(background)
+  code = code.sub(launch, "        BackgroundRefresh.register()\n        BackgroundRefresh.schedule()\n        return true")
+  code = code.sub(background, background + "        BackgroundRefresh.schedule()\n")
+  File.write(delegate, code)
+end
+info_path = File.join(app_dir, 'Info.plist')
+info = Xcodeproj::Plist.read_from_path(info_path)
+info['UIBackgroundModes'] = ((info['UIBackgroundModes'] || []) | ['fetch'])
+info['BGTaskSchedulerPermittedIdentifiers'] = ((info['BGTaskSchedulerPermittedIdentifiers'] || []) | ['com.debttracker.app.refresh'])
+info['DebtyServerURL'] = server_url
+Xcodeproj::Plist.write_to_path(info, info_path)
+
 project.save
-puts "DebtyWidget (#{bundle_id}.DebtyWidget) and widget reload plugin in place, server #{server_url}"
+puts "DebtyWidget (#{bundle_id}.DebtyWidget), widget reload, notifications and background refresh in place, server #{server_url}"

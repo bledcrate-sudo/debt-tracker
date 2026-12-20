@@ -125,6 +125,17 @@ Settings → Bank always still works on demand either way.
   to your debt-free date, progress since you started, whether you're ahead or behind the date you
   started with, and each debt's payoff month (avalanche or snowball). The countdown only moves when
   a payment lands, so it drops by one every day in between.
+- **Notifications (iPhone app)** — Settings → Alerts. Payday (8 am, with your usual take-home), debt
+  payment day (9 am on the challenge's day) and bills due (9 am, two days before a debt minimum or
+  monthly bill with a due day) are scheduled on the phone, so they arrive on time with the app
+  closed; they're rescheduled each time the app opens. New bank transactions come through iOS
+  background refresh, which wakes the app to ask `/api/notify/poll` what synced since the last
+  check (the phone's own random key, registered by the signed-in app; only its hash is stored).
+  iOS decides when background refresh runs — a few times a day, more with regular use, never after
+  the app is swiped away or in Low Power Mode. A sideloaded app (free Apple ID) can't receive
+  server push: that needs Apple's push entitlement, which only a paid developer account can sign.
+  Native code: `ios-extras/App/BackgroundRefresh.swift` and `DebtyNotifyPlugin.swift`, plus
+  `@capacitor/local-notifications`; the IPA workflow wires them in.
 - **iPhone widget** — home-screen (small, medium) and lock-screen widgets showing the days left.
   The widget fetches the countdown from the server itself rather than through data shared with the
   app (an App Group, which re-signing a sideloaded app may drop): it shows a 6-digit code until you
