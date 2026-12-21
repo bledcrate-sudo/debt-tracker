@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: "Deployed Next.js URL the app will load"
+        description: "Deployed Next.js URL the app talks to for data"
         required: true
-        default: "https://your-debt-tracker.vercel.app"
+        default: "https://debt-tracker-rho-eight.vercel.app"
   push:
     tags:
       - "v*"
@@ -28,6 +28,15 @@ jobs:
 
       - name: Install deps
         run: npm ci
+
+      # The app ships its own copy of the UI (mobile/) so it opens and works
+      # offline; it only calls the server for data.
+      - name: Build the app's UI
+        run: |
+          set -eo pipefail
+          VITE_API_BASE="$CAP_SERVER_URL" npm run build:mobile
+          test -f mobile/dist/index.html
+          grep -q "$CAP_SERVER_URL" mobile/dist/assets/*.js
 
       - name: Add iOS platform
         run: |

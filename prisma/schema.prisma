@@ -28,6 +28,7 @@ model User {
   widgetDevices WidgetDevice[]
   challengePayments ChallengePayment[]
   notifyDevices NotifyDevice[]
+  mobileSessions MobileSession[]
   bankTransactions BankTransaction[]
   // Share (%) of money left after bills, debt minimums and essentials that
   // goes to extra debt payments; the rest is free to spend. Shared by the
@@ -371,4 +372,18 @@ model BankTransaction {
 
   @@unique([provider, key])
   @@index([userId, date])
+}
+
+// Sign-ins from the iPhone app, which runs its own bundled copy of the UI and
+// calls the API with a bearer token instead of the website's cookie. Only the
+// token's SHA-256 is stored.
+model MobileSession {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+
+  @@index([userId])
 }

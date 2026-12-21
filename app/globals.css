@@ -22,3 +22,32 @@ html {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #404040; border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Offline mode (lib/net.ts sets data-offline on <html>): anything that needs
+   the server is greyed out and can't be pressed; .net-label buttons also
+   read "Offline mode" instead of their usual label. */
+html[data-offline] .needs-net,
+html[data-offline] .needs-net-form button:not([type="button"]) {
+  opacity: 0.35 !important;
+  filter: grayscale(1);
+  pointer-events: none !important;
+}
+html[data-offline] .net-label,
+html[data-offline] .needs-net-form button:not([type="button"]) {
+  opacity: 0.55 !important;
+  font-size: 0 !important;
+  letter-spacing: 0 !important;
+}
+html[data-offline] .net-label > *,
+html[data-offline] .needs-net-form button:not([type="button"]) > * {
+  display: none !important;
+}
+html[data-offline] .net-label::after,
+html[data-offline] .needs-net-form button:not([type="button"])::after {
+  content: "Offline mode";
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  text-transform: none;
+  white-space: nowrap;
+}

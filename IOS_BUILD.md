@@ -1,13 +1,13 @@
 # iOS .ipa build guide
 
-Capacitor wraps this Next.js app in a WKWebView shell so it ships as a native iOS app. Auth + database stay on your hosted Next.js server; the app just loads it.
+Capacitor packages the app's own copy of the UI (`mobile/`, built with `npm run build:mobile` into `mobile/dist`) so it opens and works offline. Auth + database stay on your hosted Next.js server; the app calls its API for data (`VITE_API_BASE`, set from `CAP_SERVER_URL` in the workflow).
 
 ## Architecture
 
 ```
 iPhone (.ipa)
    │
-   └── WKWebView ── HTTPS ──> Your hosted Next.js
+   └── bundled UI (capacitor://localhost) ── HTTPS /api ──> Your hosted Next.js
                                   (NextAuth + Prisma + SQLite/Postgres)
 ```
 
@@ -52,6 +52,7 @@ Workflow file: `.github/workflows/build-ipa.yml`.
 ```bash
 export CAP_SERVER_URL=https://your-app.vercel.app
 npm ci
+VITE_API_BASE=$CAP_SERVER_URL npm run build:mobile
 npx cap add ios
 npx cap sync ios
 cd ios/App && pod install
@@ -100,5 +101,5 @@ App appears on home screen. Opens the Next.js site in a native WKWebView shell �
 Easier loop while iterating: 
 1. Run `npm run dev` (binds 0.0.0.0:5000).
 2. Find your computer's LAN IP: `ipconfig` → IPv4 (e.g. `192.168.1.50`).
-3. Set `CAP_SERVER_URL=http://192.168.1.50:5000` and `cleartext: true` in `capacitor.config.ts`.
-4. Rebuild .ipa once with that URL — every code change on your laptop is reflected instantly in the app.
+3. Run `VITE_API_BASE=http://192.168.1.50:5000 npm run dev:mobile` (serves the app UI on :5173).
+4. Rebuild .ipa once with `CAP_LIVE_URL=http://192.168.1.50:5173` — the app then loads the dev server, so every code change on your laptop shows up instantly.

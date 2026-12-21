@@ -52,6 +52,7 @@ import {
 } from "@/lib/debt-challenge";
 import { reloadWidget } from "@/lib/widget-reload";
 import { buildReminders, DEFAULT_NOTIFY_PREFS, type NotifyPrefs } from "@/lib/notify";
+import { useOnline } from "@/lib/net";
 import {
   canNotify,
   notifyPermission,
@@ -117,20 +118,10 @@ export default function Dashboard({
   const [bank, setBank] = useState<BankBalance | null>(initialBank);
   const [adjustBalanceOpen, setAdjustBalanceOpen] = useState(false);
 
-  // The iOS build is a thin webview over the deployed site with no offline
-  // cache, so losing the network mid-session otherwise fails silently.
-  const [isOffline, setIsOffline] = useState(false);
-  useEffect(() => {
-    setIsOffline(!navigator.onLine);
-    const goOnline = () => setIsOffline(false);
-    const goOffline = () => setIsOffline(true);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
+  // Offline mode: greyed-out (.needs-net) controls need the internet; the
+  // rest keeps working from saved data. lib/net.ts keeps checking and comes
+  // back online on its own.
+  const online = useOnline();
 
   const [entries, setEntries] = useState<Entry[]>(initialEntries);
   const [modalType, setModalType] = useState<EntryType | null>(null);
@@ -141,7 +132,7 @@ export default function Dashboard({
   const [payoutPct, setPayoutPct] = useState(userDebtSharePct);
   const savedPct = useRef(userDebtSharePct);
   useEffect(() => {
-    if (payoutPct === savedPct.current) return;
+    if (payoutPct === savedPct.current || !online) return;
     const t = setTimeout(async () => {
       const r = await fetch("/api/budget", {
         method: "PUT",
@@ -151,7 +142,7 @@ export default function Dashboard({
       if (r.ok) savedPct.current = payoutPct;
     }, 600);
     return () => clearTimeout(t);
-  }, [payoutPct]);
+  }, [payoutPct, online]);
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>(initialBudgetItems);
 
   const [currentMonth, setCurrentMonth] = useState(() => monthKey(new Date()));
@@ -749,12 +740,15 @@ export default function Dashboard({
   return (
     <CurrencyContext.Provider value={fmt}>
     <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] md:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 space-y-4 md:space-y-6">
-      {isOffline && (
+      {!online && (
         <div
           role="status"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] max-w-md w-[calc(100%-2rem)] bg-red-400/15 border border-red-400/40 text-red-200 rounded-xl px-4 py-3 shadow-2xl text-sm text-center"
+          className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-[55] mx-auto w-fit max-w-full flex items-center gap-2 bg-neutral-900/95 backdrop-blur border border-amber-400/40 text-amber-200 rounded-full px-4 py-2 shadow-2xl text-xs"
         >
-          You're offline — changes won't save until your connection comes back.
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <span>
+            <b className="font-semibold">Offline mode</b> · showing saved data, greyed-out parts need internet. Reconnecting…
+          </span>
         </div>
       )}
       {errorMsg && (
@@ -1532,7 +1526,7 @@ function CategoryTable({
           )}
         </div>
         {onAdd ? (
-          <button onClick={onAdd} className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${map.btn}`}>
+          <button onClick={onAdd} className={`needs-net net-label px-3 py-1.5 rounded-lg text-sm font-semibold ${map.btn}`}>
             + Add
           </button>
         ) : (
@@ -1697,7 +1691,7 @@ function CategoryTable({
                       <button
                         onClick={() => onTogglePaid(e.id, paid, e.label, e.amount)}
                         disabled={payBusy === e.id}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition disabled:opacity-50 ${
+                        className={`needs-net px-2.5 py-1 rounded-lg text-xs font-semibold border transition disabled:opacity-50 ${
                           paid
                             ? "bg-red-500/20 border-red-500/40 text-red-300"
                             : "bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white"
@@ -1719,14 +1713,14 @@ function CategoryTable({
                     {onLogPayment && (
                       <button
                         onClick={() => onLogPayment(e.id, e.label)}
-                        className="px-2 py-1 rounded-lg text-xs font-semibold whitespace-nowrap bg-rose-700/15 border border-rose-700/30 text-rose-400 hover:bg-rose-700/25"
+                        className="needs-net px-2 py-1 rounded-lg text-xs font-semibold whitespace-nowrap bg-rose-700/15 border border-rose-700/30 text-rose-400 hover:bg-rose-700/25"
                       >
                         + Pay
                       </button>
                     )}
                     <button
                       onClick={() => onEdit(e)}
-                      className="text-neutral-500 hover:text-red-400"
+                      className="needs-net text-neutral-500 hover:text-red-400"
                       title="Edit"
                       aria-label={`Edit ${e.label}`}
                     >
@@ -1734,7 +1728,7 @@ function CategoryTable({
                     </button>
                     <button
                       onClick={() => onDelete(e.id)}
-                      className="text-neutral-500 hover:text-rose-400"
+                      className="needs-net text-neutral-500 hover:text-rose-400"
                       title="Delete"
                       aria-label={`Delete ${e.label}`}
                     >
@@ -1960,7 +1954,7 @@ function RecurringSection({
                 <button
                   onClick={() => addAsBill(c)}
                   disabled={adding === c.label}
-                  className="text-[11px] uppercase tracking-wider text-red-400 hover:text-red-300 disabled:opacity-50 font-semibold"
+                  className="needs-net net-label text-[11px] uppercase tracking-wider text-red-400 hover:text-red-300 disabled:opacity-50 font-semibold"
                 >
                   {adding === c.label ? "Adding…" : "+ Add as Bill"}
                 </button>
@@ -2115,7 +2109,7 @@ function TransactionsFeed({ month, version, className = "" }: { month: string; v
                         <select
                           value={r.category ?? "Other"}
                           onChange={(e) => setCategory(r.id, e.target.value as Category)}
-                          className="bg-neutral-800/70 border border-neutral-700 rounded px-1 py-0.5 text-[11px] text-neutral-300"
+                          className="needs-net bg-neutral-800/70 border border-neutral-700 rounded px-1 py-0.5 text-[11px] text-neutral-300"
                         >
                           {CATEGORIES.map((c) => (
                             <option key={c} value={c}>
@@ -2355,7 +2349,7 @@ function BudgetSection({
               <div>
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Essentials</h3>
-                  <button onClick={() => setEditing(true)} className="text-xs text-neutral-400 hover:text-white">
+                  <button onClick={() => setEditing(true)} className="needs-net text-xs text-neutral-400 hover:text-white">
                     {items.length ? "Edit" : "+ Add essentials"}
                   </button>
                 </div>
@@ -2485,7 +2479,7 @@ function BudgetEditor({
         <button
           onClick={save}
           disabled={busy}
-          className="flex-1 py-2.5 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold disabled:opacity-50"
+          className="needs-net net-label flex-1 py-2.5 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save essentials"}
         </button>
@@ -2721,7 +2715,7 @@ function DebtChallengeSection({
             <p className="text-xs text-neutral-500">{subtitle}</p>
           </div>
           {challenge && !editing && (
-            <button onClick={startEditing} className="text-sm text-neutral-400 hover:text-white shrink-0">
+            <button onClick={startEditing} className="needs-net text-sm text-neutral-400 hover:text-white shrink-0">
               Edit
             </button>
           )}
@@ -2735,7 +2729,7 @@ function DebtChallengeSection({
             </p>
             <button
               onClick={startEditing}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold"
+              className="needs-net w-full py-2.5 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold"
             >
               Start the challenge
             </button>
@@ -2838,7 +2832,7 @@ function DebtChallengeSection({
               <button
                 onClick={save}
                 disabled={busy}
-                className="flex-1 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-50"
+                className="needs-net net-label flex-1 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-50"
               >
                 {busy ? "Saving…" : challenge ? "Save changes" : "Start"}
               </button>
@@ -2858,7 +2852,7 @@ function DebtChallengeSection({
             <p className="text-4xl">🎉</p>
             <p className="text-xl font-bold">You're debt-free!</p>
             <p className="text-sm text-neutral-400">{fmt(challenge!.startDebt)} paid off since you started.</p>
-            <button onClick={endChallenge} className="text-xs text-neutral-500 hover:text-neutral-300">
+            <button onClick={endChallenge} className="needs-net text-xs text-neutral-500 hover:text-neutral-300">
               Start over
             </button>
           </div>
@@ -2901,7 +2895,7 @@ function DebtChallengeSection({
                   <button
                     onClick={logPayment}
                     disabled={payBusy || !(num(payAmount) > 0)}
-                    className="px-4 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 text-sm font-semibold disabled:opacity-40"
+                    className="needs-net net-label px-4 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 text-sm font-semibold disabled:opacity-40"
                   >
                     {payBusy ? "…" : "Add"}
                   </button>
@@ -2914,7 +2908,7 @@ function DebtChallengeSection({
                         <span className="text-neutral-400 tabular-nums">{dayMonth(p.paidAt)}</span>
                         <span className="flex items-center gap-3">
                           <span className="tabular-nums font-semibold">−{fmt(p.amount)}</span>
-                          <button onClick={() => removePayment(p.id)} aria-label="Remove payment" className="text-neutral-500 hover:text-rose-300 px-1">
+                          <button onClick={() => removePayment(p.id)} aria-label="Remove payment" className="needs-net text-neutral-500 hover:text-rose-300 px-1">
                             ✕
                           </button>
                         </span>
@@ -2982,7 +2976,7 @@ function DebtChallengeSection({
             )}
             {!isManual && <p className="text-[11px] text-neutral-500">Payments come off automatically when your banks sync.</p>}
             <WidgetLinkPanel />
-            <button onClick={endChallenge} className="text-xs text-neutral-500 hover:text-neutral-300">
+            <button onClick={endChallenge} className="needs-net text-xs text-neutral-500 hover:text-neutral-300">
               End challenge
             </button>
           </div>
@@ -3062,7 +3056,7 @@ function WidgetLinkPanel() {
             <button
               onClick={link}
               disabled={busy || code.replace(/\D/g, "").length !== 6}
-              className="px-4 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 font-semibold disabled:opacity-40"
+              className="needs-net net-label px-4 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 font-semibold disabled:opacity-40"
             >
               {busy ? "Linking…" : "Link"}
             </button>
@@ -3078,7 +3072,7 @@ function WidgetLinkPanel() {
                       ? ` · updated ${new Date(d.lastSeenAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
                       : " · waiting for first update"}
                   </span>
-                  <button onClick={() => unlink(d.id)} className="text-neutral-500 hover:text-rose-300">
+                  <button onClick={() => unlink(d.id)} className="needs-net text-neutral-500 hover:text-rose-300">
                     Unlink
                   </button>
                 </li>
@@ -3129,7 +3123,8 @@ function PaycheckSection({
     vacation: "4",
     vacationOnCheque: true,
   });
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error" | "offline">("idle");
+  const online = useOnline();
   const [split, setSplit] = useState<SplitPcts>(DEFAULT_SPLIT);
 
   useEffect(() => {
@@ -3190,10 +3185,22 @@ function PaycheckSection({
   // Save shortly after the last change (only once the saved values loaded,
   // so the empty initial form never overwrites them).
   const firstRun = useRef(true);
+  const lastSaved = useRef<string | null>(null);
   useEffect(() => {
     if (!loaded) return;
     if (firstRun.current) {
       firstRun.current = false;
+      lastSaved.current = JSON.stringify(f);
+      return;
+    }
+    // Nothing new since the last save (e.g. the connection just changed).
+    if (lastSaved.current === JSON.stringify(f)) {
+      if (saveState === "offline") setSaveState("idle");
+      return;
+    }
+    // Offline: the numbers still work out here; they save once back online.
+    if (!online) {
+      setSaveState("offline");
       return;
     }
     setSaveState("saving");
@@ -3214,11 +3221,12 @@ function PaycheckSection({
           vacationOnCheque: f.vacationOnCheque,
         }),
       }).catch(() => null);
-      setSaveState(r?.ok ? "saved" : "error");
+      if (r?.ok) lastSaved.current = JSON.stringify(f);
+      setSaveState(r?.ok ? "saved" : r?.status === 503 ? "offline" : "error");
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f, loaded]);
+  }, [f, loaded, online]);
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
   const input = "w-full px-3 py-2 rounded-lg bg-neutral-800 border border-neutral-700 focus:border-red-500 outline-none text-sm tabular-nums";
@@ -3416,7 +3424,7 @@ function PaycheckSection({
             <p>
               Estimate using the CRA's 2026 payroll formulas for Yellowknife, NWT. Your real stub can differ slightly with your
               TD1 claims, benefits and employer setup.{" "}
-              {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved." : saveState === "error" ? "Couldn't save." : ""}
+              {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved." : saveState === "error" ? "Couldn't save." : saveState === "offline" ? "Offline mode, saves when you're back online." : ""}
             </p>
           </div>
         </div>
@@ -3530,7 +3538,7 @@ function PaycheckSplit({
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-xs uppercase tracking-wider text-neutral-500">Split your paycheck</p>
         {!editing && (
-          <button onClick={startEditing} className="text-xs text-neutral-400 hover:text-white">
+          <button onClick={startEditing} className="needs-net text-xs text-neutral-400 hover:text-white">
             Edit split
           </button>
         )}
@@ -3632,7 +3640,7 @@ function PaycheckSplit({
             <button
               onClick={save}
               disabled={busy || result.totalPct !== 100}
-              className="flex-1 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-40"
+              className="needs-net net-label flex-1 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-40"
             >
               {busy ? "Saving…" : "Save split"}
             </button>
@@ -3770,7 +3778,7 @@ function SavingsGoalsSection({ className = "", freeToSpend }: { className?: stri
           {adding ? (
             <GoalForm onCancel={() => setAdding(false)} onSave={createGoal} />
           ) : (
-            <button onClick={() => setAdding(true)} className="text-sm text-neutral-400 hover:text-white">
+            <button onClick={() => setAdding(true)} className="needs-net net-label text-sm text-neutral-400 hover:text-white">
               + Add a goal
             </button>
           )}
@@ -3834,7 +3842,7 @@ function GoalForm({
         <button
           onClick={save}
           disabled={busy}
-          className="flex-1 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-50"
+          className="needs-net net-label flex-1 py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-50"
         >
           {busy ? "Saving…" : "Save goal"}
         </button>
@@ -3919,13 +3927,13 @@ function GoalRow({
           </p>
         </div>
         <div className="flex items-center gap-1 shrink-0 text-neutral-500">
-          <button onClick={() => setAddingMoney((v) => !v)} className="px-2 py-1 text-xs hover:text-white" title="Add money">
+          <button onClick={() => setAddingMoney((v) => !v)} className="needs-net px-2 py-1 text-xs hover:text-white" title="Add money">
             + Add
           </button>
-          <button onClick={() => setEditing(true)} className="px-2 py-1 text-xs hover:text-white" title="Edit goal">
+          <button onClick={() => setEditing(true)} className="needs-net px-2 py-1 text-xs hover:text-white" title="Edit goal">
             Edit
           </button>
-          <button onClick={onDelete} className="px-2 py-1 text-xs hover:text-rose-300" title="Delete goal">
+          <button onClick={onDelete} className="needs-net px-2 py-1 text-xs hover:text-rose-300" title="Delete goal">
             ✕
           </button>
         </div>
@@ -3951,7 +3959,7 @@ function GoalRow({
           <button
             onClick={submitContribution}
             disabled={busy}
-            className="px-3 py-1.5 rounded-lg bg-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-50"
+            className="needs-net net-label px-3 py-1.5 rounded-lg bg-red-500 text-neutral-950 text-sm font-semibold disabled:opacity-50"
           >
             Add
           </button>
@@ -3993,7 +4001,7 @@ function StatCard({
             disabled={action.busy}
             title={action.label}
             aria-label={action.label}
-            className="text-neutral-400 hover:text-white -mt-1.5 -mr-1.5 p-1.5 disabled:opacity-60"
+            className="needs-net net-label text-neutral-400 hover:text-white -mt-1.5 -mr-1.5 p-1.5 disabled:opacity-60"
           >
             <svg
               width="16"
@@ -4016,7 +4024,7 @@ function StatCard({
             onClick={onEdit}
             title={`Edit ${label.toLowerCase()}`}
             aria-label={`Edit ${label.toLowerCase()}`}
-            className="text-neutral-400 hover:text-white -mt-1 -mr-1 p-1"
+            className="needs-net text-neutral-400 hover:text-white -mt-1 -mr-1 p-1"
           >
             ✎
           </button>
@@ -4234,7 +4242,7 @@ function EntryModal({
           <h2 className="text-xl font-bold capitalize">{titles[type]}</h2>
           <button onClick={onClose} aria-label="Close" className="text-neutral-500 hover:text-white">✕</button>
         </div>
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} className="needs-net-form space-y-3">
           {type === "purchase" ? (
             <SourcePicker
               source={source}
@@ -4406,7 +4414,7 @@ function EditEntryModal({
           <h2 className="text-xl font-bold">Edit {entry.type === "debt" ? "debt" : entry.type}</h2>
           <button onClick={onClose} aria-label="Close" className="text-neutral-500 hover:text-white">✕</button>
         </div>
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} className="needs-net-form space-y-3">
           <input
             autoFocus
             value={label}
@@ -4519,7 +4527,7 @@ function AdjustBalanceModal({
           Set your balance to match reality — e.g. your real bank balance — without logging it as
           income. Currently {fmt(currentBalance)}.
         </p>
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} className="needs-net-form space-y-3">
           <input
             autoFocus
             type="number"
@@ -4607,7 +4615,7 @@ function AlertsTab() {
             <button
               onClick={turnOn}
               disabled={busy}
-              className="w-full py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 font-semibold disabled:opacity-50"
+              className="needs-net net-label w-full py-2 rounded-lg bg-gradient-to-b from-red-500 to-red-600 text-neutral-950 font-semibold disabled:opacity-50"
             >
               Turn on notifications
             </button>
@@ -4641,7 +4649,7 @@ function AlertsTab() {
               aria-label={o.label}
               disabled={!prefs}
               onClick={() => toggle(o.key)}
-              className={`shrink-0 w-11 h-6 rounded-full transition relative disabled:opacity-40 ${prefs?.[o.key] ? "bg-red-500" : "bg-neutral-700"}`}
+              className={`needs-net shrink-0 w-11 h-6 rounded-full transition relative disabled:opacity-40 ${prefs?.[o.key] ? "bg-red-500" : "bg-neutral-700"}`}
             >
               <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all ${prefs?.[o.key] ? "left-[22px]" : "left-0.5"}`} />
             </button>
@@ -4844,7 +4852,7 @@ function SettingsModal({
               <button
                 onClick={save}
                 disabled={busy}
-                className="w-full py-3 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold shadow-lg shadow-red-950/50 disabled:opacity-50"
+                className="needs-net net-label w-full py-3 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold shadow-lg shadow-red-950/50 disabled:opacity-50"
               >
                 {busy ? "Saving..." : "Save"}
               </button>
@@ -4855,7 +4863,7 @@ function SettingsModal({
         ) : tab === "alerts" ? (
           <AlertsTab />
         ) : (
-          <form onSubmit={changePassword} className="p-6 pt-3 space-y-3 overflow-y-auto">
+          <form onSubmit={changePassword} className="needs-net-form p-6 pt-3 space-y-3 overflow-y-auto">
             <input
               autoFocus
               type="password"
@@ -5105,14 +5113,14 @@ function BankTab({ onChanged }: { onChanged: () => void }) {
                 <button
                   onClick={() => sync(item.id)}
                   disabled={syncingId === item.id}
-                  className="text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-neutral-700 disabled:opacity-50"
+                  className="needs-net text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-neutral-700 disabled:opacity-50"
                 >
                   {syncingId === item.id ? "Syncing…" : "Sync now"}
                 </button>
                 <button
                   onClick={() => remove(item.id)}
                   disabled={syncingId === item.id}
-                  className="text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-50"
+                  className="needs-net text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-50"
                 >
                   Unlink
                 </button>
@@ -5137,7 +5145,7 @@ function BankTab({ onChanged }: { onChanged: () => void }) {
       <button
         onClick={connect}
         disabled={busy}
-        className="w-full py-3 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold shadow-lg shadow-red-950/50 disabled:opacity-50"
+        className="needs-net net-label w-full py-3 rounded-xl bg-gradient-to-b from-red-500 to-red-600 hover:to-red-500 text-neutral-950 font-semibold shadow-lg shadow-red-950/50 disabled:opacity-50"
       >
         {busy ? "Connecting…" : "Connect a bank with Plaid"}
       </button>
@@ -5162,7 +5170,7 @@ function BankTab({ onChanged }: { onChanged: () => void }) {
           <button
             onClick={reimport}
             disabled={reimportBusy}
-            className="w-full py-2.5 rounded-xl border border-neutral-700 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+            className="needs-net net-label w-full py-2.5 rounded-xl border border-neutral-700 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
           >
             {reimportBusy ? "Re-importing…" : "Fix imported transactions (re-import)"}
           </button>
@@ -5245,7 +5253,7 @@ function DeleteAllData({ onDeleted }: { onDeleted: () => Promise<void> }) {
             <button
               onClick={run}
               disabled={busy || typed.trim().toUpperCase() !== "DELETE"}
-              className="flex-1 py-2 rounded-lg bg-rose-600 text-white text-sm font-semibold disabled:opacity-40"
+              className="needs-net net-label flex-1 py-2 rounded-lg bg-rose-600 text-white text-sm font-semibold disabled:opacity-40"
             >
               {busy ? "Deleting…" : "Delete everything"}
             </button>
@@ -5365,14 +5373,14 @@ function SimplefinSection({
               <button
                 onClick={() => sync(c.id)}
                 disabled={workingId === c.id}
-                className="text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-neutral-700 disabled:opacity-50"
+                className="needs-net text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-neutral-700 disabled:opacity-50"
               >
                 {workingId === c.id ? "Syncing…" : "Sync now"}
               </button>
               <button
                 onClick={() => remove(c.id)}
                 disabled={workingId === c.id}
-                className="text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-50"
+                className="needs-net text-xs px-2.5 py-1.5 rounded-lg bg-neutral-700/60 hover:bg-rose-500/20 hover:text-rose-300 disabled:opacity-50"
               >
                 Remove
               </button>
@@ -5405,7 +5413,7 @@ function SimplefinSection({
           </div>
         </div>
       ))}
-      <form onSubmit={connect} className="space-y-2">
+      <form onSubmit={connect} className="needs-net-form space-y-2">
         <input
           value={token}
           onChange={(e) => setToken(e.target.value)}
@@ -5579,7 +5587,7 @@ function DebtPaymentModal({
           {fmt(remaining)} remaining · started at {fmt(originalAmount)}
         </p>
 
-        <form onSubmit={submit} className="space-y-2 mb-5">
+        <form onSubmit={submit} className="needs-net-form space-y-2 mb-5">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -5688,7 +5696,7 @@ function DebtPaymentModal({
                 </div>
                 <button
                   onClick={() => onUndo(p.id)}
-                  className="text-xs text-neutral-500 hover:text-rose-400 shrink-0"
+                  className="needs-net text-xs text-neutral-500 hover:text-rose-400 shrink-0"
                 >
                   Undo
                 </button>

@@ -193,7 +193,21 @@ npx tsc --noEmit  # typecheck
 ## iOS build
 
 See `IOS_BUILD.md` — a GitHub Actions workflow (`.github/workflows/build-ipa.yml`) builds an
-unsigned IPA that points the Capacitor webview at your deployed URL.
+unsigned IPA. The app carries its own copy of the UI (`mobile/`, a Vite build of the same
+`Dashboard` component) and only talks to your deployed URL for data, so it opens and works
+offline:
+
+- Every read is kept on the phone; with no connection the app shows that saved data, and the
+  calculators (paycheck, split, should-I-buy, payoff plan, challenge countdown) keep working.
+- Anything that needs the server is greyed out and reads **Offline mode** (`.needs-net` /
+  `.net-label` in `app/globals.css`). The app pings `/api/health` every 5 s and switches back
+  on its own (`lib/net.ts`, `mobile/src/api.ts`).
+- The app signs in with a bearer token (`/api/mobile/session`, `MobileSession` table,
+  `lib/mobile-auth.ts`); `middleware.ts` allows CORS for `capacitor://localhost` only, without
+  cookies. Changing your password signs out the app everywhere else.
+- UI changes reach the iPhone only with a new IPA (data changes show up right away).
+
+`npm run dev:mobile` serves the app UI on :5173 against `VITE_API_BASE` (default: the Vercel URL).
 The workflow also adds the WidgetKit extension (`ios-extras/add-widget.rb`), which needs iOS 17+
 on the phone; the app itself still runs on older iOS without the widget.
 
