@@ -53,6 +53,7 @@ import {
 import { reloadWidget } from "@/lib/widget-reload";
 import { buildReminders, DEFAULT_NOTIFY_PREFS, type NotifyPrefs } from "@/lib/notify";
 import { useOnline } from "@/lib/net";
+import { DEFAULT_RELIEF, RELIEF_MAX, RELIEF_MIN, RELIEF_STEP, averageApr, reliefOptions, startingAmount } from "@/lib/relief";
 import {
   canNotify,
   notifyPermission,
@@ -1123,6 +1124,13 @@ export default function Dashboard({
         </table>
         )}
       </section>
+
+      <DebtReliefCalculator
+        className={phoneShow(phoneTab === "debt")}
+        totalDebt={totalDebt}
+        currentApr={averageApr(debts)}
+        currency={currency}
+      />
 
       {/* Debt payment plan */}
       <section className={`bg-gradient-to-br from-rose-700/10 via-neutral-900 to-neutral-900 border border-rose-700/30 rounded-2xl p-4 md:p-5 ${phoneShow(phoneTab === "debt")}`}>
@@ -5732,3 +5740,260 @@ function PayoffChart({ timeline }: { timeline: number[] }) {
   );
 }
 
+
+// Debt relief calculator: drag the amount and compare a consumer proposal, a
+// consolidation loan and carrying on, each paid off over 5 years. Pure maths
+// (lib/relief.ts), so it works offline too.
+function DebtReliefCalculator({
+  className = "",
+  totalDebt,
+  currentApr,
+  currency,
+}: {
+  className?: string;
+  totalDebt: number;
+  currentApr: number | null;
+  currency: string;
+}) {
+  const [amount, setAmount] = useState(() => startingAmount(totalDebt));
+  const [view, setView] = useState<"total" | "monthly">("total");
+  const [showAssumptions, setShowAssumptions] = useState(false);
+  const [proposalPct, setProposalPct] = useState(String(DEFAULT_RELIEF.proposalPct));
+  const [consolidationApr, setConsolidationApr] = useState(String(DEFAULT_RELIEF.consolidationApr));
+  const [ownApr, setOwnApr] = useState(String(currentApr ?? DEFAULT_RELIEF.currentApr));
+  const touched = useRef(false);
+  // Follow your debt total until you move the slider yourself.
+  useEffect(() => {
+    if (!touched.current) setAmount(startingAmount(totalDebt));
+  }, [totalDebt]);
+
+  const money = (n: number) => {
+    try {
+      return n.toLocaleString(undefined, { style: "currency", currency, maximumFractionDigits: 0 });
+    } catch {
+      return "$" + Math.round(n).toLocaleString();
+    }
+  };
+  const rate = (s: string, fallback: number) => {
+    const n = parseNumber(s);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+  const settings = {
+    proposalPct: Math.min(100, rate(proposalPct, DEFAULT_RELIEF.proposalPct)),
+    consolidationApr: rate(consolidationApr, DEFAULT_RELIEF.consolidationApr),
+    currentApr: rate(ownApr, DEFAULT_RELIEF.currentApr),
+  };
+  const r = reliefOptions(amount, settings);
+  const monthly = view === "monthly";
+  const pay = monthly ? r.proposal.monthly : r.proposal.total;
+  const save = monthly ? r.proposal.savedMonthly : r.proposal.saved;
+  const biggest = Math.max(r.nothing.total, r.consolidation.total, amount, 1);
+  const width = (n: number) => `${Math.max(46, (n / biggest) * 100)}%`;
+
+  // The slider runs on a square-root scale so the common amounts (a few
+  // thousand to ~$60k) get most of its length.
+  const span = RELIEF_MAX - RELIEF_MIN;
+  const pos = Math.sqrt((amount - RELIEF_MIN) / span);
+  const set = (v: number) => {
+    touched.current = true;
+    setAmount(Math.min(RELIEF_MAX, Math.max(RELIEF_MIN, Math.round(v / RELIEF_STEP) * RELIEF_STEP)));
+  };
+  const track = useRef<HTMLDivElement>(null);
+  const fromPointer = (clientX: number) => {
+    const box = track.current?.getBoundingClientRect();
+    if (!box || box.width <= 0) return;
+    const p = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
+    set(RELIEF_MIN + p * p * span);
+  };
+
+  const per = monthly ? "/mo" : "";
+  return (
+    <section
+      className={`bg-gradient-to-br from-cyan-700/10 via-neutral-900 to-neutral-900 border border-cyan-700/30 rounded-2xl p-4 md:p-5 ${className}`}
+    >
+      <h2 className="text-xl font-bold">Debt relief calculator</h2>
+      <p className="text-xs text-neutral-400 mb-5">Estimate your savings and compare your options for clearing debt.</p>
+
+      <p className="text-xs uppercase tracking-wider text-neutral-400 mb-2">Debt amount</p>
+      <div
+        ref={track}
+        role="slider"
+        tabIndex={0}
+        aria-label="Debt amount"
+        aria-valuemin={RELIEF_MIN}
+        aria-valuemax={RELIEF_MAX}
+        aria-valuenow={amount}
+        aria-valuetext={money(amount)}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          fromPointer(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) fromPointer(e.clientX);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight" || e.key === "ArrowUp") set(amount + RELIEF_STEP);
+          else if (e.key === "ArrowLeft" || e.key === "ArrowDown") set(amount - RELIEF_STEP);
+          else return;
+          e.preventDefault();
+        }}
+        className="relative h-12 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 rounded-full"
+        style={{ touchAction: "none" }}
+      >
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-neutral-700/70" />
+        <div
+          className="absolute left-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-cyan-400"
+          style={{ width: `${pos * 100}%` }}
+        />
+        <div
+          className="absolute top-1/2 flex items-center gap-1 rounded-full bg-cyan-500 text-neutral-950 font-bold shadow-lg shadow-cyan-950/60 pointer-events-none"
+          style={{ left: `${pos * 100}%`, transform: `translate(-${pos * 100}%, -50%)` }}
+        >
+          <button
+            type="button"
+            aria-label="Less"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => set(amount - RELIEF_STEP)}
+            className="pointer-events-auto pl-3 pr-1 py-2 text-lg leading-none"
+          >
+            ‹
+          </button>
+          <span className="tabular-nums text-sm whitespace-nowrap">{money(amount)}</span>
+          <button
+            type="button"
+            aria-label="More"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => set(amount + RELIEF_STEP)}
+            className="pointer-events-auto pr-3 pl-1 py-2 text-lg leading-none"
+          >
+            ›
+          </button>
+        </div>
+      </div>
+      <div className="flex justify-between text-[11px] text-neutral-500 mt-1 mb-4">
+        <span>{money(RELIEF_MIN)}</span>
+        {totalDebt > 0 && Math.abs(startingAmount(totalDebt) - amount) >= RELIEF_STEP && (
+          <button type="button" onClick={() => set(totalDebt)} className="text-cyan-300 hover:text-cyan-200">
+            Use my debt ({money(totalDebt)})
+          </button>
+        )}
+        <span>{money(RELIEF_MAX)}</span>
+      </div>
+
+      <div className="grid grid-cols-2 p-1 rounded-full border border-neutral-700 bg-neutral-900/60 mb-5 text-sm max-w-xs mx-auto">
+        {(
+          [
+            ["total", `${r.months / 12} years`],
+            ["monthly", "Monthly"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setView(k)}
+            className={`py-1.5 rounded-full font-semibold transition ${view === k ? "bg-cyan-500 text-neutral-950" : "text-neutral-400 hover:text-white"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 mb-5">
+        <div>
+          <p className="text-xs text-neutral-400">You pay</p>
+          <p className="text-3xl font-light tabular-nums text-cyan-200">
+            {money(pay)}
+            <span className="text-base text-neutral-500">{per}</span>
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="text-xs text-neutral-400">You save</p>
+          <p className="text-3xl font-light tabular-nums text-emerald-300">
+            {money(save)}
+            <span className="text-base text-neutral-500">{per}</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <div>
+          <p className="text-sm font-medium mb-1.5">
+            Consumer proposal <span className="text-neutral-500 font-normal">(0% interest)</span>
+          </p>
+          <div
+            className="flex h-12 rounded-full overflow-hidden bg-cyan-100/90 transition-all duration-300"
+            style={{ width: width(amount) }}
+          >
+            <div
+              className="bg-cyan-500 text-neutral-950 flex flex-col justify-center pl-4 pr-2 text-[11px] leading-tight min-w-[5.5rem] transition-all duration-300"
+              style={{ width: `${(r.proposal.total / Math.max(1, amount)) * 100}%` }}
+            >
+              <span className="opacity-75">You pay</span>
+              <b className="tabular-nums">{money(pay)}</b>
+            </div>
+            <div className="flex-1 text-neutral-900 flex flex-col justify-center items-end pr-4 pl-2 text-[11px] leading-tight">
+              <span className="opacity-70">You save</span>
+              <b className="tabular-nums">{money(save)}</b>
+            </div>
+          </div>
+        </div>
+        {(
+          [
+            ["Debt consolidation", settings.consolidationApr, r.consolidation, "bg-amber-400"],
+            ["Do nothing", settings.currentApr, r.nothing, "bg-rose-500"],
+          ] as const
+        ).map(([label, apr, o, color]) => (
+          <div key={label}>
+            <p className="text-sm font-medium mb-1.5">
+              {label} <span className="text-neutral-500 font-normal">({apr}% interest)</span>
+            </p>
+            <div
+              className={`h-12 rounded-full ${color} text-neutral-950 flex flex-col justify-center items-end pr-4 text-[11px] leading-tight transition-all duration-300`}
+              style={{ width: width(o.total) }}
+            >
+              <span className="opacity-75">You pay</span>
+              <b className="tabular-nums">
+                {money(monthly ? o.monthly : o.total)}
+                {per}
+              </b>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-neutral-500 mt-5">
+        Rough estimates, everything paid off over {r.months / 12} years. A consumer proposal is a legal deal in Canada,
+        set up by a Licensed Insolvency Trustee, to repay part of your unsecured debt ({settings.proposalPct}% used here)
+        with no interest; the real share is negotiated, and it shows on your credit report.{" "}
+        {currentApr != null && ownApr === String(currentApr) ? `"Do nothing" uses your debts' ${currentApr}% average rate. ` : ""}
+        <button type="button" onClick={() => setShowAssumptions((v) => !v)} className="text-cyan-300 hover:text-cyan-200">
+          {showAssumptions ? "Hide assumptions" : "Change assumptions"}
+        </button>
+      </p>
+      {showAssumptions && (
+        <div className="grid grid-cols-3 gap-2 mt-3">
+          {(
+            [
+              ["Proposal repays", proposalPct, setProposalPct],
+              ["Consolidation", consolidationApr, setConsolidationApr],
+              ["Your rate", ownApr, setOwnApr],
+            ] as const
+          ).map(([label, value, setValue]) => (
+            <label key={label} className="text-[11px] text-neutral-400">
+              {label}
+              <span className="mt-1 flex items-center rounded-lg bg-neutral-800 border border-neutral-700 px-2 focus-within:border-cyan-500">
+                <input
+                  inputMode="decimal"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  className="w-full bg-transparent py-1.5 text-sm text-white outline-none"
+                />
+                <span className="text-neutral-500">%</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

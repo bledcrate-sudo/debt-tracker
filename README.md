@@ -125,6 +125,10 @@ Settings → Bank always still works on demand either way.
   to your debt-free date, progress since you started, whether you're ahead or behind the date you
   started with, and each debt's payoff month (avalanche or snowball). The countdown only moves when
   a payment lands, so it drops by one every day in between.
+- **Debt relief calculator** (Debt tab) — drag your debt amount and compare a consumer proposal
+  (0% interest, 20% of the debt repaid by default), a 12% consolidation loan and doing nothing (your
+  debts' average rate, or 19%), all over 5 years, as totals or monthly. Assumptions are editable;
+  pure maths in `lib/relief.ts`, so it works offline.
 - **Notifications (iPhone app)** — Settings → Alerts. Payday (8 am, with your usual take-home), debt
   payment day (9 am on the challenge's day) and bills due (9 am, two days before a debt minimum or
   monthly bill with a due day) are scheduled on the phone, so they arrive on time with the app
